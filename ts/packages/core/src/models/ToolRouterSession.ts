@@ -259,7 +259,7 @@ export class ToolRouterSession<
         input: Record<string, unknown>
       ): Promise<ToolExecuteResponse> => {
         if (toolSlug === COMPOSIO_MULTI_EXECUTE_TOOL) {
-          return this.routeMultiExecute(input, ToolsModel, rawTools, modifiers);
+          return this.executeMultiExecuteWithModifiers(input, ToolsModel, rawTools, modifiers);
         }
         const customTool = findCustomTool(this.customToolsMap, toolSlug);
         if (customTool) {
@@ -1027,6 +1027,41 @@ export class ToolRouterSession<
     return ToolsModel.executeSessionTool(toolSlug, body, modifiers, tool);
   }
 
+  /**
+   * Run the session's `beforeExecute`/`afterExecute` around the whole
+   * COMPOSIO_MULTI_EXECUTE_TOOL call, local items included, as the Python SDK
+   * does. `routeMultiExecute` sends the remote half without modifiers so they
+   * run exactly once.
+   */
+  private async executeMultiExecuteWithModifiers(
+    input: Record<string, unknown>,
+    ToolsModel: Tools<TToolCollection, TTool, TProvider>,
+    tools: Tool[],
+    modifiers?: SessionMetaToolOptions
+  ): Promise<ToolExecuteResponse> {
+    const multiExecuteTool = tools.find(tool => tool.slug === COMPOSIO_MULTI_EXECUTE_TOOL);
+    const toolkitSlug = multiExecuteTool?.toolkit?.slug ?? 'composio';
+    let params = input;
+    if (modifiers?.beforeExecute) {
+      params = await modifiers.beforeExecute({
+        toolSlug: COMPOSIO_MULTI_EXECUTE_TOOL,
+        toolkitSlug,
+        sessionId: this.sessionId,
+        params,
+      });
+    }
+    let result = await this.routeMultiExecute(params, ToolsModel, tools);
+    if (modifiers?.afterExecute) {
+      result = await modifiers.afterExecute({
+        toolSlug: COMPOSIO_MULTI_EXECUTE_TOOL,
+        toolkitSlug,
+        sessionId: this.sessionId,
+        result,
+      });
+    }
+    return result;
+  }
+
   /** Parse an individual tool item from COMPOSIO_MULTI_EXECUTE_TOOL's tools array */
   private parseToolItem(item: unknown): { tool_slug: string; arguments: Record<string, unknown> } {
     if (typeof item !== 'object' || item === null) {
@@ -1043,12 +1078,14 @@ export class ToolRouterSession<
    * Route a COMPOSIO_MULTI_EXECUTE_TOOL call.
    * Splits the tools[] array into local and remote, executes each appropriately,
    * and merges results preserving original order.
+   *
+   * Session modifiers are not applied here; `executeMultiExecuteWithModifiers`
+   * applies them around the whole call.
    */
   private async routeMultiExecute(
     input: Record<string, unknown>,
     ToolsModel: Tools<TToolCollection, TTool, TProvider>,
-    tools: Tool[],
-    modifiers?: SessionMetaToolOptions
+    tools: Tool[]
   ): Promise<ToolExecuteResponse> {
     const multiExecuteTool = tools.find(tool => tool.slug === COMPOSIO_MULTI_EXECUTE_TOOL);
     const toolItems = input.tools as unknown[];
@@ -1058,7 +1095,7 @@ export class ToolRouterSession<
         ToolsModel,
         COMPOSIO_MULTI_EXECUTE_TOOL,
         input,
-        modifiers,
+        undefined,
         multiExecuteTool
       );
     }
@@ -1084,7 +1121,7 @@ export class ToolRouterSession<
         ToolsModel,
         COMPOSIO_MULTI_EXECUTE_TOOL,
         input,
-        modifiers,
+        undefined,
         multiExecuteTool
       );
     }
@@ -1105,7 +1142,7 @@ export class ToolRouterSession<
         ToolsModel,
         COMPOSIO_MULTI_EXECUTE_TOOL,
         remoteInput,
-        modifiers,
+        undefined,
         multiExecuteTool
       );
     }

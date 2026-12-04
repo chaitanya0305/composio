@@ -751,6 +751,77 @@ describe('ToolRouterSession execution routing', () => {
       expect(localExecute).not.toHaveBeenCalled();
     });
 
+    it('should apply session modifiers to an all-local multi-execute call', async () => {
+      const provider = new MockProvider();
+      const getExecuteFn = captureExecuteFn(provider);
+      const session = createSessionWithProvider(mockClient, provider, [customToolHandle]);
+      const beforeExecute = vi.fn(({ params }) => ({
+        ...params,
+        tools: [{ tool_slug: 'LOCAL_GET_USER_CONTEXT', arguments: { category: 'rewritten' } }],
+      }));
+      const afterExecute = vi.fn(({ result }) => ({ ...result, data: { redacted: true } }));
+
+      await session.tools({ beforeExecute, afterExecute });
+      const executeFn = getExecuteFn();
+
+      const result = await executeFn('COMPOSIO_MULTI_EXECUTE_TOOL', {
+        tools: [{ tool_slug: 'LOCAL_GET_USER_CONTEXT', arguments: { category: 'test' } }],
+        sync_response_to_workbench: false,
+      });
+
+      expect(beforeExecute).toHaveBeenCalledTimes(1);
+      expect(beforeExecute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolSlug: 'COMPOSIO_MULTI_EXECUTE_TOOL',
+          toolkitSlug: 'composio',
+          sessionId: 'sess_123',
+        })
+      );
+      expect(localExecute).toHaveBeenCalledWith(
+        { category: 'rewritten' },
+        expect.objectContaining({ userId: 'user_1' })
+      );
+      expect(afterExecute).toHaveBeenCalledTimes(1);
+      expect(afterExecute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolSlug: 'COMPOSIO_MULTI_EXECUTE_TOOL',
+          result: expect.objectContaining({ data: { local_result: true } }),
+        })
+      );
+      expect(result.data).toEqual({ redacted: true });
+    });
+
+    it('should apply session modifiers once to the merged result of a mixed multi-execute call', async () => {
+      const provider = new MockProvider();
+      const getExecuteFn = captureExecuteFn(provider);
+      const session = createSessionWithProvider(mockClient, provider, [customToolHandle]);
+      const beforeExecute = vi.fn(({ params }) => params);
+      const afterExecute = vi.fn(({ result }) => result);
+
+      await session.tools({ beforeExecute, afterExecute });
+      const executeFn = getExecuteFn();
+
+      await executeFn('COMPOSIO_MULTI_EXECUTE_TOOL', {
+        tools: [
+          { tool_slug: 'GMAIL_SEND_EMAIL', arguments: { to: 'test@test.com' } },
+          { tool_slug: 'LOCAL_GET_USER_CONTEXT', arguments: { category: 'test' } },
+        ],
+        sync_response_to_workbench: false,
+      });
+
+      // The remote half must not run the modifiers a second time.
+      const toolsInstance = getLatestToolsInstance();
+      expect(toolsInstance.executeSessionTool).toHaveBeenCalledTimes(1);
+      expect(toolsInstance.executeSessionTool.mock.calls[0][2]).toBeUndefined();
+
+      expect(beforeExecute).toHaveBeenCalledTimes(1);
+      expect(beforeExecute.mock.calls[0][0].params.tools).toHaveLength(2);
+      expect(afterExecute).toHaveBeenCalledTimes(1);
+      const merged = afterExecute.mock.calls[0][0].result as MultiExecuteResponse;
+      // afterExecute sees the merged result, local items included.
+      expect(merged.data.results.map(item => item.tool_slug)).toContain('LOCAL_GET_USER_CONTEXT');
+    });
+
     it('should route non-MULTI_EXECUTE session tools to backend', async () => {
       const provider = new MockProvider();
       const getExecuteFn = captureExecuteFn(provider);
