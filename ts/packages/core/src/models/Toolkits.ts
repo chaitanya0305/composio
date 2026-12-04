@@ -498,7 +498,8 @@ export class Toolkits {
 
   /**
    * Authorizes a user to use a toolkit.
-   * This method will create an auth config if one doesn't exist and initiate a connection request.
+   * This method will create an auth config if one doesn't exist and create a Connect Link
+   * (see `connectedAccounts.link()`) for the user to complete the connection.
    * @param {string} userId - The user id of the user to authorize
    * @param {string} toolkitSlug - The slug of the toolkit to authorize
    * @returns {Promise<ConnectionRequest>} The connection request object
@@ -577,9 +578,11 @@ export class Toolkits {
         );
       }
     }
-    // create the auth config
+    // Start the connection through a Connect Link. The legacy
+    // `POST /connected_accounts` endpoint behind `initiate()` rejects
+    // Composio-managed OAuth auth configs (the kind created above) with a 400.
     const composioConnectedAccount = new ConnectedAccounts(this.client);
-    return await composioConnectedAccount.initiate(
+    return await composioConnectedAccount.link(
       userId,
       authConfigIdToUse,
       {

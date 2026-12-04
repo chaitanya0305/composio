@@ -1,10 +1,15 @@
-"""Tests for ``composio.toolkits.get_many`` and ``composio.toolkits.changelog``."""
+"""Tests for ``composio.toolkits`` (get_many, changelog, scopes, authorize)."""
 
+import asyncio
 from unittest.mock import Mock
 
+import httpx
 import pytest
-from composio_client import omit
+from composio_client import ProjectAuth, omit
 
+from composio.client import HttpClient
+from composio.client._async import AsyncHttpClient
+from composio.core.models._async_resources import AsyncToolkits
 from composio.core.models.toolkits import Toolkits
 from tests.conftest import mock_http_client
 
@@ -105,3 +110,112 @@ class TestToolkitsScopes:
         mock_client.toolkits.retrieve_scopes_grant_context.assert_called_once_with(
             "gmail"
         )
+
+
+def _authorize_transport(requests: list):
+    """Backend stub for ``toolkits.authorize``.
+
+    ``POST /connected_accounts`` answers the way the API does for a
+    Composio-managed OAuth auth config once the legacy endpoint is retired.
+    """
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.split("/api/", 1)[-1].split("/", 1)[-1]
+        requests.append(f"{request.method} /{path}")
+        if request.method == "GET" and path == "auth_configs":
+            return httpx.Response(
+                200,
+                json={
+                    "items": [{"id": "ac_managed", "created_at": "2026-01-01"}],
+                    "next_cursor": None,
+                    "total_pages": 1,
+                    "current_page": 1,
+                    "total_items": 1,
+                },
+            )
+        if request.method == "GET" and path == "connected_accounts":
+            return httpx.Response(
+                200,
+                json={
+                    "items": [],
+                    "next_cursor": None,
+                    "total_pages": 0,
+                    "current_page": 1,
+                    "total_items": 0,
+                },
+            )
+        if request.method == "POST" and path == "connected_accounts":
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "This endpoint is no longer supported for "
+                        "Composio-managed OAuth. Use "
+                        "/api/v3/connected_accounts/link instead.",
+                        "status": 400,
+                    }
+                },
+            )
+        if request.method == "POST" and path == "connected_accounts/link":
+            return httpx.Response(
+                201,
+                json={
+                    "link_token": "lt_1",
+                    "redirect_url": "https://connect.composio.dev/link/lt_1",
+                    "expires_at": "2026-12-05T00:10:00Z",
+                    "connected_account_id": "ca_new",
+                },
+            )
+        return httpx.Response(404, json={"error": {"message": path}})
+
+    return respond
+
+
+class TestToolkitsAuthorize:
+    def test_authorize_uses_connect_link(self):
+        requests: list = []
+        client = HttpClient(
+            provider="test",
+            auth=ProjectAuth("test-key"),
+            base_url="https://backend.invalid",
+            http_client=httpx.Client(
+                transport=httpx.MockTransport(_authorize_transport(requests))
+            ),
+            max_retries=0,
+        )
+        with client:
+            request = Toolkits(client=client).authorize(
+                user_id="user_1", toolkit="github"
+            )
+
+        assert request.id == "ca_new"
+        assert request.status == "INITIATED"
+        assert request.redirect_url == "https://connect.composio.dev/link/lt_1"
+        assert "POST /connected_accounts" not in requests
+        assert requests[-1] == "POST /connected_accounts/link"
+
+    def test_async_authorize_uses_connect_link(self):
+        requests: list = []
+
+        async def exercise():
+            http = httpx.AsyncClient(
+                transport=httpx.MockTransport(_authorize_transport(requests))
+            )
+            async with AsyncHttpClient(
+                provider="test",
+                auth=ProjectAuth("test-key"),
+                base_url="https://backend.invalid",
+                http_client=http,
+                max_retries=0,
+            ) as client:
+                return await AsyncToolkits(client).authorize(
+                    user_id="user_1", toolkit="github"
+                )
+
+        request = asyncio.run(exercise())
+
+        assert request.id == "ca_new"
+        assert request.status == "INITIATED"
+        assert request.redirect_url == "https://connect.composio.dev/link/lt_1"
+        assert "POST /connected_accounts" not in requests
+        assert requests[-1] == "POST /connected_accounts/link"

@@ -230,12 +230,17 @@ class Toolkits(Resource):
         Authorize a user to a toolkit
 
         If auth config is not found, it will be created using composio managed auth.
+        The connection is started with a Connect Link (see
+        :meth:`ConnectedAccounts.link`); send the user to ``redirect_url``.
 
         :param user_id: The ID of the user to authorize.
         :param toolkit: The slug of the toolkit to authorize.
         :return: The connection request.
         """
-        return self.connected_accounts.initiate(
+        # `initiate()` calls the legacy `POST /connected_accounts` endpoint,
+        # which rejects Composio-managed OAuth auth configs (the kind created
+        # above) with a 400. `link()` works for every auth scheme.
+        return self.connected_accounts.link(
             user_id=user_id,
             auth_config_id=self._get_auth_config_id(
                 toolkit=toolkit,
