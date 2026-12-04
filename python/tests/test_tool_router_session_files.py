@@ -169,6 +169,46 @@ class TestToolRouterSessionFilesMount:
                 mock_client.tool_router.session.files.create_upload_url.call_args[1]
             )
             assert call_kwargs["mount_relative_path"] == "report.pdf"
+            # The type comes from the file's extension, like tool-execution
+            # uploads, not a blanket application/octet-stream.
+            assert call_kwargs["mimetype"] == "application/pdf"
+            assert mock_safe_request.call_args.kwargs["headers"] == {
+                "Content-Type": "application/pdf"
+            }
+
+    def test_upload_from_local_file_explicit_mimetype_wins(
+        self, files_mount, mock_client, tmp_path
+    ):
+        test_file = tmp_path / "report.pdf"
+        test_file.write_bytes(b"pdf content")
+
+        with patch(SAFE_REQUEST) as mock_safe_request:
+            mock_safe_request.return_value.status_code = 200
+            mock_safe_request.return_value.ok = True
+
+            files_mount.upload(str(test_file), mimetype="application/x-custom")
+
+        call_kwargs = mock_client.tool_router.session.files.create_upload_url.call_args[
+            1
+        ]
+        assert call_kwargs["mimetype"] == "application/x-custom"
+
+    def test_upload_from_bytes_infers_mimetype_from_remote_path(
+        self, files_mount, mock_client
+    ):
+        with patch(SAFE_REQUEST) as mock_safe_request:
+            mock_safe_request.return_value.status_code = 200
+            mock_safe_request.return_value.ok = True
+
+            files_mount.upload(b'{"key": "value"}', remote_path="data.json")
+
+        call_kwargs = mock_client.tool_router.session.files.create_upload_url.call_args[
+            1
+        ]
+        assert call_kwargs["mimetype"] == "application/json"
+        assert mock_safe_request.call_args.kwargs["headers"] == {
+            "Content-Type": "application/json"
+        }
 
     def test_download(self, files_mount, mock_client):
         """Test download returns RemoteFile."""

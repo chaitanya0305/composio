@@ -19,7 +19,7 @@ import { RemoteFile } from './RemoteFile';
 import { ValidationError } from '../errors';
 import { platform } from '#platform';
 import { ssrfSafeFetch, ssrfSafeFetchWhereSupported } from '#ssrf_guard';
-import { getExtensionFromMimeType } from '../utils/mime';
+import { getExtensionFromMimeType, getMimeTypeFromFileName } from '../utils/mime';
 import { readResponseBodyWithLimit } from '../utils/readResponseBody';
 import { getRandomShortId } from '../utils/uuid';
 
@@ -143,7 +143,8 @@ export class ToolRouterSessionFilesMount {
           ? new Uint8Array(content)
           : new TextEncoder().encode(content as string);
       const filename = platform.basename(input);
-      const mimetype = options.mimetype ?? 'application/octet-stream';
+      // Same extension lookup as tool-execution uploads (`readFileContent`).
+      const mimetype = options.mimetype ?? getMimeTypeFromFileName(filename);
       const file = new File([buffer], filename, { type: mimetype });
       return {
         fileToUpload: file,
@@ -167,7 +168,11 @@ export class ToolRouterSessionFilesMount {
           'Example: files.upload(buffer, { remotePath: "data.json", mimetype: "application/json" })'
       );
     }
-    const mimetype = options.mimetype ?? 'application/octet-stream';
+    const mimetype =
+      options.mimetype ??
+      (options.remotePath
+        ? getMimeTypeFromFileName(options.remotePath)
+        : 'application/octet-stream');
     const ext = getExtensionFromMimeType(mimetype);
     const remotePath = options.remotePath ?? `upload-${getRandomShortId()}.${ext}`;
     const file = new File([buffer as BlobPart], remotePath, { type: mimetype });

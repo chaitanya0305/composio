@@ -27,7 +27,7 @@ from composio.exceptions import (
     UnsafePathComponentError,
     ValidationError,
 )
-from composio.utils.mimetypes import get_extension_from_mime_type
+from composio.utils.mimetypes import get_extension_from_mime_type, guess
 from composio.utils.safe_path import open_unique_file, secure_basename_join
 from composio.utils.url_safety import (
     parse_content_length,
@@ -351,7 +351,8 @@ class ToolRouterSessionFilesMount:
             if not p.is_file():
                 raise ValidationError(f"Not a file: {p}")
             content = p.read_bytes()
-            mime = mimetype or "application/octet-stream"
+            # Same extension lookup as tool-execution uploads.
+            mime = mimetype or guess(p)
             rpath = remote_path or p.name
             return content, rpath, mime
 
@@ -363,7 +364,12 @@ class ToolRouterSessionFilesMount:
                     "is required. Example: files.upload(buffer, remote_path='data.json', "
                     "mimetype='application/json')"
                 )
-            mime = mimetype or "application/octet-stream"
+            if mimetype:
+                mime = mimetype
+            elif remote_path:
+                mime = guess(remote_path)
+            else:
+                mime = "application/octet-stream"
             ext = get_extension_from_mime_type(mime)
             rpath = remote_path or f"upload-{generate_short_id()}.{ext}"
             return buffer, rpath, mime

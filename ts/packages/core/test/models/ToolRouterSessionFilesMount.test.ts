@@ -356,7 +356,7 @@ describe('ToolRouterSessionFilesMount', () => {
         {
           session_id: sessionId,
           mount_relative_path: 'composio-upload-test.txt',
-          mimetype: 'application/octet-stream',
+          mimetype: 'text/plain',
         }
       );
       expect(mockClient.toolRouter.session.files.createDownloadURL).toHaveBeenCalledWith(
@@ -435,6 +435,58 @@ describe('ToolRouterSessionFilesMount', () => {
         }
       );
       expect(result.mountRelativePath).toBe('greeting.txt');
+    });
+
+    it('should infer the mimetype of a local file from its extension', async () => {
+      const { platform } = await import('../../src/platform/node');
+      const { join } = await import('node:path');
+      const { tmpdir } = await import('node:os');
+      const testFilePath = join(tmpdir(), 'composio-upload-report.pdf');
+      platform.writeFileSync(testFilePath, '%PDF-1.4', 'utf8');
+
+      mockClient.toolRouter.session.files.createUploadURL.mockResolvedValueOnce(
+        createUploadURLResponse
+      );
+      mockClient.toolRouter.session.files.createDownloadURL.mockResolvedValueOnce(
+        createDownloadURLResponse
+      );
+
+      await filesMount.upload(testFilePath);
+
+      expect(mockClient.toolRouter.session.files.createUploadURL).toHaveBeenCalledWith(
+        DEFAULT_TOOL_ROUTER_SESSION_FILES_MOUNT_ID,
+        {
+          session_id: sessionId,
+          mount_relative_path: 'composio-upload-report.pdf',
+          mimetype: 'application/pdf',
+        }
+      );
+      const putInit = vi.mocked(fetch).mock.calls.at(-1)?.[1];
+      expect(new Headers(putInit?.headers).get('content-type')).toBe('application/pdf');
+    });
+
+    it('should infer the mimetype of a buffer from remotePath', async () => {
+      const buffer = new TextEncoder().encode('{"key":"value"}');
+
+      mockClient.toolRouter.session.files.createUploadURL.mockResolvedValueOnce({
+        ...createUploadURLResponse,
+        mount_relative_path: 'data.json',
+      });
+      mockClient.toolRouter.session.files.createDownloadURL.mockResolvedValueOnce({
+        ...createDownloadURLResponse,
+        mount_relative_path: 'data.json',
+      });
+
+      await filesMount.upload(buffer, { remotePath: 'data.json' });
+
+      expect(mockClient.toolRouter.session.files.createUploadURL).toHaveBeenCalledWith(
+        DEFAULT_TOOL_ROUTER_SESSION_FILES_MOUNT_ID,
+        {
+          session_id: sessionId,
+          mount_relative_path: 'data.json',
+          mimetype: 'application/json',
+        }
+      );
     });
 
     it('should upload File with custom remotePath', async () => {
