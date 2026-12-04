@@ -26,8 +26,8 @@
           "organizations": [
             {
               "created_at": "2026-10-05T16:45:27.230Z",
-              "id": "ok_ZZCb3s6ETg_7",
-              "name": "alberto_workspace",
+              "id": "<redacted:composio-org-id>",
+              "name": "<redacted:org-name>",
               "updated_at": "2026-10-05T16:45:28.641Z"
             }
           ],

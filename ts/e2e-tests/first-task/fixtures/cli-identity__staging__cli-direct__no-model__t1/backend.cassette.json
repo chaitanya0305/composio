@@ -26,8 +26,8 @@
           "organizations": [
             {
               "created_at": "2026-10-05T16:45:27.230Z",
-              "id": "ok_ZZCb3s6ETg_7",
-              "name": "alberto_workspace",
+              "id": "<redacted:composio-org-id>",
+              "name": "<redacted:org-name>",
               "updated_at": "2026-10-05T16:45:28.641Z"
             }
           ],
@@ -65,11 +65,11 @@
             "id": "9de59189-8b84-4eff-93e3-00f5a0439128",
             "is_new_webhook": true,
             "last_subscribed_at": "2026-10-05T16:45:27.278Z",
-            "name": "alberto_workspace_first_project",
+            "name": "<redacted:org-name>_first_project",
             "nano_id": "pr_8V8txVAs8Ljr",
             "org": {
-              "id": "ok_ZZCb3s6ETg_7",
-              "name": "alberto_workspace",
+              "id": "<redacted:composio-org-id>",
+              "name": "<redacted:org-name>",
               "plan": "HOBBY"
             },
             "org_id": "d2142231-583b-4a17-af8e-e63f00129f84",
@@ -96,7 +96,7 @@
         "json": {
           "consumer_experience_enabled": true,
           "enhanced_controls": false,
-          "org_id": "ok_ZZCb3s6ETg_7"
+          "org_id": "<redacted:composio-org-id>"
         }
       }
     }
