@@ -71,6 +71,10 @@ from ._modifiers import (
 )
 
 TOOL_ROUTER_SESSION_TOOLS_PAGE_LIMIT = 500
+# ``GET /api/v3/tools`` returns 20 items per page unless ``limit`` is set, and
+# caps ``limit`` at 1000. Explicit slug lookups page with this size and follow
+# ``next_cursor`` so every requested slug comes back.
+TOOL_SLUGS_PAGE_LIMIT = 1000
 
 
 def _normalize_tool(tool: PydanticBaseModel | Mapping[str, object]) -> Tool:
@@ -478,14 +482,28 @@ class Tools(Resource, t.Generic[TTool, TToolCollection]):
             )
 
         tools_list = []
-        if tools is not None:
-            if len(tools):
-                tools_list.extend(
-                    self._client.tools.list(
-                        tool_slugs=",".join(tools),
-                        toolkit_versions=none_to_omit(self._toolkit_versions),
-                    ).items
+        if tools is not None and len(tools):
+            # The caller asked for these exact tools, so fetch every page
+            # rather than the endpoint's default first page of 20.
+            cursor: t.Optional[str] = None
+            while True:
+                response = self._client.tools.list(
+                    tool_slugs=",".join(tools),
+                    limit=min(len(tools), TOOL_SLUGS_PAGE_LIMIT),
+                    cursor=none_to_omit(cursor),
+                    toolkit_versions=none_to_omit(self._toolkit_versions),
                 )
+                tools_list.extend(response.items)
+                next_cursor = getattr(response, "next_cursor", None)
+                # Stop on the last page, and never re-request the same page.
+                if (
+                    not isinstance(next_cursor, str)
+                    or not next_cursor
+                    or next_cursor == cursor
+                    or not response.items
+                ):
+                    break
+                cursor = next_cursor
 
         # Search tools by toolkit slugs and search term
         if toolkits is not None or search is not None:

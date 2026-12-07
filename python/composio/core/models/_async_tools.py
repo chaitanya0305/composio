@@ -25,6 +25,7 @@ from composio.core.models.custom_tool_types import (
 )
 from composio.core.models.tools import (
     TOOL_ROUTER_SESSION_TOOLS_PAGE_LIMIT,
+    TOOL_SLUGS_PAGE_LIMIT,
     ToolExecutionResponse,
     _normalize_tool,
     _prepare_tool_schemas,
@@ -170,16 +171,28 @@ class AsyncTools(AsyncResource, t.Generic[TTool, TToolCollection]):
                 "Either `tools`, `search`, or `toolkits` must be provided"
             )
         tools_list = []
-        if tools is not None:
-            if len(tools):
-                tools_list.extend(
-                    (
-                        await self._client.tools.list(
-                            tool_slugs=",".join(tools),
-                            toolkit_versions=none_to_omit(self._toolkit_versions),
-                        )
-                    ).items
+        if tools is not None and len(tools):
+            # The caller asked for these exact tools, so fetch every page
+            # rather than the endpoint's default first page of 20.
+            cursor: t.Optional[str] = None
+            while True:
+                response = await self._client.tools.list(
+                    tool_slugs=",".join(tools),
+                    limit=min(len(tools), TOOL_SLUGS_PAGE_LIMIT),
+                    cursor=none_to_omit(cursor),
+                    toolkit_versions=none_to_omit(self._toolkit_versions),
                 )
+                tools_list.extend(response.items)
+                next_cursor = getattr(response, "next_cursor", None)
+                # Stop on the last page, and never re-request the same page.
+                if (
+                    not isinstance(next_cursor, str)
+                    or not next_cursor
+                    or next_cursor == cursor
+                    or not response.items
+                ):
+                    break
+                cursor = next_cursor
         if toolkits is not None or search is not None:
             tools_list.extend(
                 (
